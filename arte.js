@@ -258,7 +258,7 @@ function mascaraEscrita(texto, seed) {
     const s = 400 * uni(0.95, 1.05);
     med.font = `${s}px MarkerX`;
     const m = med.measureText(ch);
-    pecas.push({ ch, s, x, rot: uni(-3.5, 3.5) * Math.PI / 180, jy: uni(-12, 12), m });
+    pecas.push({ ch, s, x, rot: uni(-2, 2) * Math.PI / 180, jy: uni(-7, 7), m });
     x += m.width * 0.97;
   }
   const W = Math.ceil(x + 200), H = 700;
@@ -322,7 +322,7 @@ function escreverNoBraco(foto, itens) {
 }
 
 // ---------- pose → onde escrever ----------
-function planejarBraco(lm, w, h, curso, faculdade) {
+function planejarBraco(lm, w, h, curso, faculdade, d, alpha) {
   // lm: landmarks normalizados da MediaPipe. 13/15 = cotovelo/punho esquerdo, 14/16 = direito.
   const P = i => ({ x: lm[i].x * w, y: lm[i].y * h, v: lm[i].visibility ?? 1 });
   const antebracos = [[P(13), P(15)], [P(14), P(16)]].map(([e, p]) => {
@@ -332,15 +332,64 @@ function planejarBraco(lm, w, h, curso, faculdade) {
     return { a, b, L, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, ang: Math.atan2(b.y - a.y, b.x - a.x), vis: Math.min(e.v, p.v) };
   });
   if (antebracos.some(f => f.L < w * 0.05)) return null;
-  antebracos.sort((u, v) => u.cy - v.cy);                // de cima = curso, de baixo = faculdade
-  const largura = (texto, L) => {
+  const fs = antebracos.map(f => refinarAntebraco(f, d, alpha, w, h));
+  fs.sort((u, v) => u.cy - v.cy);                        // de cima = curso, de baixo = faculdade
+  const largura = (texto, f) => {
     const n = [...texto].reduce((s, c) => s + (c === ' ' ? 0.6 : 1), 0);
-    return L * Math.min(0.8, 0.088 * n);
+    let l = f.L * Math.min(0.8, 0.088 * n);
+    if (f.espessura) l = Math.min(l, f.espessura * 0.62 * n / 1.17);   // altura da letra ≤ 62% da espessura do braço
+    return l;
   };
   return [
-    { texto: curso.toUpperCase(), ...antebracos[0], largura: largura(curso, antebracos[0].L), t: 0 },
-    { texto: faculdade.toUpperCase(), ...antebracos[1], largura: largura(faculdade, antebracos[1].L), t: 0 },
+    { texto: curso.toUpperCase(), ...fs[0], largura: largura(curso, fs[0]), t: 0 },
+    { texto: faculdade.toUpperCase(), ...fs[1], largura: largura(faculdade, fs[1]), t: 0 },
   ];
+}
+
+// ajusta ângulo/centro pela PELE do antebraço (a pose dá cotovelo/punho só aproximados)
+function ehPele(d, alpha, w, h, x, y) {
+  x = Math.round(x); y = Math.round(y);
+  if (x < 0 || y < 0 || x >= w || y >= h) return false;
+  const i = y * w + x;
+  if (alpha[i] < 128) return false;
+  const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+  const Y = 0.299 * r + 0.587 * g + 0.114 * b;
+  return Y > 60 && r > b + 10 && r > g + 3;   // pele: clara e avermelhada (camiseta escura, estampa azul/verde não passa)
+}
+function refinarAntebraco(f, d, alpha, w, h) {
+  for (let volta = 0; volta < 2; volta++) {
+    const ux = Math.cos(f.ang), uy = Math.sin(f.ang), nx = -uy, ny = ux;
+    const pts = [], esp = [];
+    const alcance = Math.round(f.L * 0.35);
+    for (let k = 0; k <= 24; k++) {
+      const s = -0.32 + 0.64 * k / 24;                 // parte central do antebraço (longe da mão)
+      const px = f.cx + ux * s * f.L, py = f.cy + uy * s * f.L;
+      const pele = [];
+      for (let t = -alcance; t <= alcance; t++) pele.push(ehPele(d, alpha, w, h, px + nx * t, py + ny * t));
+      // trechos de pele (tolerando falhas de 3 px, ex.: pulseira)
+      const trechos = []; let ini = -1, falha = 0;
+      for (let j = 0; j <= pele.length; j++) {
+        if (j < pele.length && pele[j]) { if (ini < 0) ini = j; falha = 0; }
+        else if (ini >= 0) { falha++; if (falha > 6 || j === pele.length) { trechos.push([ini, j - falha]); ini = -1; falha = 0; } }
+      }
+      const bons = trechos.map(([a, b]) => ({ a: a - alcance, b: b - alcance, e: b - a + 1 })).filter(t => t.e > f.L * 0.07 && t.e < f.L * 0.5);
+      if (!bons.length) continue;
+      bons.sort((p, q) => Math.min(Math.abs(p.a), Math.abs(p.b), p.a <= 0 && p.b >= 0 ? 0 : 1e9) - Math.min(Math.abs(q.a), Math.abs(q.b), q.a <= 0 && q.b >= 0 ? 0 : 1e9));
+      const t0 = (bons[0].a + bons[0].b) / 2;
+      pts.push([px + nx * t0, py + ny * t0]); esp.push(bons[0].e);
+    }
+    if (pts.length < 8) return f;
+    // reta pelos pontos do meio do braço (componente principal), descartando os mais fora
+    let mx = 0, my = 0; pts.forEach(([x, y]) => { mx += x; my += y; }); mx /= pts.length; my /= pts.length;
+    let sxx = 0, sxy = 0, syy = 0; pts.forEach(([x, y]) => { sxx += (x - mx) ** 2; sxy += (x - mx) * (y - my); syy += (y - my) ** 2; });
+    let ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    if (Math.abs(ang - f.ang) > Math.PI / 2) ang += ang < f.ang ? Math.PI : -Math.PI;
+    if (Math.abs(ang - f.ang) > 0.45) return f;      // não confia em mudança grande demais
+    esp.sort((a, b) => a - b);
+    const sMeio = (f.cx - mx) * Math.cos(ang) + (f.cy - my) * Math.sin(ang);
+    f = { ...f, ang, cx: mx + Math.cos(ang) * sMeio, cy: my + Math.sin(ang) * sMeio, espessura: esp[Math.floor(esp.length / 2)] };
+  }
+  return f;
 }
 
 // área que a faixa cobre (coords do formato, antes da inclinação) — a escrita não pode ficar ali
@@ -473,7 +522,7 @@ export async function gerarArte({ arquivo, nome, curso, faculdade, jaTemEscrita 
     try {
       const det = await detectorPose();
       const res = det.detect(foto);
-      if (res.landmarks && res.landmarks[0]) plano = planejarBraco(res.landmarks[0], w, h, curso, faculdade);
+      if (res.landmarks && res.landmarks[0]) plano = planejarBraco(res.landmarks[0], w, h, curso, faculdade, fg.getImageData(0, 0, w, h).data, alpha);
     } catch (e) { console.error(e); }
     if (!plano) avisoBraco = 'Não consegui achar os braços: a arte saiu sem a escrita no braço.';
     else {
