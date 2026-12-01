@@ -295,9 +295,21 @@ function mascaraEscrita(texto, seed) {
   const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
   const ruido = new Float32Array(cw * ch); for (let i = 0; i < ruido.length; i++) ruido[i] = rnd();
   const rb = borra(ruido, cw, ch, 3);
+  // traço de canetinha: afina a Permanent Marker (erosão 14 px na escala 400, como o braco.py)
+  let al = new Float32Array(cw * ch);
+  for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) al[yy * cw + xx] = d.data[((yy + y0) * W + xx + x0) * 4 + 3] / 255;
+  const AF = 14, tmp = new Float32Array(cw * ch);
+  for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) {
+    let mn = 1; for (let k = Math.max(0, xx - AF); k <= Math.min(cw - 1, xx + AF); k++) { const v = al[yy * cw + k]; if (v < mn) mn = v; }
+    tmp[yy * cw + xx] = mn;
+  }
+  for (let xx = 0; xx < cw; xx++) for (let yy = 0; yy < ch; yy++) {
+    let mn = 1; for (let k = Math.max(0, yy - AF); k <= Math.min(ch - 1, yy + AF); k++) { const v = tmp[k * cw + xx]; if (v < mn) mn = v; }
+    al[yy * cw + xx] = mn;
+  }
   const out = tela(cw, ch), og = out.getContext('2d'), od = og.createImageData(cw, ch);
   for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) {
-    const a = d.data[((yy + y0) * W + xx + x0) * 4 + 3] / 255;
+    const a = al[yy * cw + xx];
     const v = Math.min(1, a * (0.80 + 0.35 * rb[yy * cw + xx]));
     const i = (yy * cw + xx) * 4; od.data[i] = od.data[i + 1] = od.data[i + 2] = 255; od.data[i + 3] = v * 255;
   }
@@ -318,7 +330,7 @@ function escreverNoBraco(foto, itens) {
     mg.restore();
     const r = Math.hypot(it.largura, hh) / 2 + 20;
     caixa = [Math.min(caixa[0], it.cx - r), Math.min(caixa[1], it.cy - r), Math.max(caixa[2], it.cx + r), Math.max(caixa[3], it.cy + r)];
-    it.sigma = Math.max(0.5, 0.0085 * hh);
+    it.sigma = Math.max(0.9, 0.0085 * hh);   // nunca mais nítida que a foto
   });
   // borda macia: blur só na região da escrita
   const bx = Math.max(0, Math.floor(caixa[0])), by = Math.max(0, Math.floor(caixa[1]));
@@ -329,7 +341,7 @@ function escreverNoBraco(foto, itens) {
   const sig = Math.max(...itens.map(i => i.sigma));
   const ab = borra(al, bw, bh, sig);
   const t = tela(bw, bh), tg = t.getContext('2d'), td = tg.createImageData(bw, bh);
-  for (let i = 0; i < al.length; i++) { td.data[i * 4] = TINTA[0]; td.data[i * 4 + 1] = TINTA[1]; td.data[i * 4 + 2] = TINTA[2]; td.data[i * 4 + 3] = Math.min(255, ab[i] * 0.88 * 255); }
+  for (let i = 0; i < al.length; i++) { td.data[i * 4] = TINTA[0]; td.data[i * 4 + 1] = TINTA[1]; td.data[i * 4 + 2] = TINTA[2]; td.data[i * 4 + 3] = Math.min(255, ab[i] * 0.82 * 255); }
   tg.putImageData(td, 0, 0);
   const fg = foto.getContext('2d');
   fg.save(); fg.globalCompositeOperation = 'multiply'; fg.drawImage(t, bx, by); fg.restore();
