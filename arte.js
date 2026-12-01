@@ -213,17 +213,30 @@ function limparBordas(rgba, w, h, choke = 0.18) {
   const wt = borra(transp, w, h, raio * 12), bgS = borra(mul(L, transp), w, h, raio * 12);
   const we = borra(escuro, w, h, raio * 10), fgS = borra(mul(L, escuro), w, h, raio * 10);
   const perto = borra(transp, w, h, raio * 3);
-  const vizEscuro = borra(escuro, w, h, raio * 2);   // parede entre cachos: cercada de fio escuro
+  // parede ENTRE cachos (longe da borda, às vezes na sombra): claro, sem cor, perto de fio escuro e não cercado de pele
+  const sat = new Float32Array(n), fgLa = new Float32Array(n), nc = new Float32Array(n), pele = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const mx = Math.max(R[i], G[i], B[i]), mn = Math.min(R[i], G[i], B[i]);
+    sat[i] = (mx - mn) / Math.max(mx, 1);
+    fgLa[i] = fgS[i] / Math.max(we[i], 1e-3);
+    nc[i] = sat[i] < 0.13 && L[i] > fgLa[i] + 0.2 ? 1 : 0;
+    pele[i] = solido[i] * (sat[i] > 0.2 && L[i] > 0.2 ? 1 : 0);
+  }
+  const peleViz = borra(pele, w, h, raio * 3), ncB = borra(nc, w, h, raio * 4), LncB = borra(mul(L, nc), w, h, raio * 4);
   let cabR = null, cabG = null, cabB = null;
   const mexe = new Uint8Array(n); let algum = false;
   for (let i = 0; i < n; i++) {
-    const bgL = bgS[i] / Math.max(wt[i], 1e-3), fgL = fgS[i] / Math.max(we[i], 1e-3);
-    if (!(wt[i] > 0.03 && we[i] > 0.05 && fgL < 0.40 && bgL > fgL + 0.25 && (perto[i] > 0.01 || (Math.abs(L[i] - bgL) < 0.15 && vizEscuro[i] > 0.25)))) continue;
-    const aEst = Math.min(1, Math.max(0, (bgL - L[i]) / Math.max(bgL - fgL, 1e-3)));
-    const mx = Math.max(R[i], G[i], B[i]), mn = Math.min(R[i], G[i], B[i]);
-    const sat = (mx - mn) / Math.max(mx, 1);
-    const k = Math.min(1, Math.max(0, (0.13 - sat) / 0.05)) * (L[i] > fgL + 0.08 ? 1 : 0);
-    if (aEst < a[i] && k > 0) { a[i] = a[i] * (1 - k) + aEst * k; mexe[i] = 1; algum = true; }
+    const bgL = bgS[i] / Math.max(wt[i], 1e-3), fgL = fgLa[i];
+    if (wt[i] > 0.03 && we[i] > 0.05 && fgL < 0.40 && bgL > fgL + 0.25 && perto[i] > 0.01) {
+      const aEst = Math.min(1, Math.max(0, (bgL - L[i]) / Math.max(bgL - fgL, 1e-3)));
+      const k = Math.min(1, Math.max(0, (0.13 - sat[i]) / 0.05)) * (L[i] > fgL + 0.08 ? 1 : 0);
+      if (aEst < a[i] && k > 0) { a[i] = a[i] * (1 - k) + aEst * k; mexe[i] = 1; algum = true; }
+    }
+    if (nc[i] && we[i] > 0.05 && wt[i] > 0.03 && fgL < 0.40 && peleViz[i] < 0.3) {
+      const Lref = LncB[i] / Math.max(ncB[i], 1e-3) - 0.05;
+      const aLoc = Math.min(1, Math.max(0, (Lref - L[i]) / Math.max(Lref - fgL, 1e-3)));
+      if (aLoc < a[i]) { a[i] = aLoc; mexe[i] = 1; algum = true; }
+    }
   }
   if (algum) {
     const Rn = new Float32Array(n), Gn = new Float32Array(n), Bn = new Float32Array(n);
