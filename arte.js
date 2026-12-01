@@ -298,7 +298,7 @@ function mascaraEscrita(texto, seed) {
   // traço de canetinha: afina a Permanent Marker (erosão 14 px na escala 400, como o braco.py)
   let al = new Float32Array(cw * ch);
   for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) al[yy * cw + xx] = d.data[((yy + y0) * W + xx + x0) * 4 + 3] / 255;
-  const AF = 14, tmp = new Float32Array(cw * ch);
+  const AF = 11, tmp = new Float32Array(cw * ch);
   for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) {
     let mn = 1; for (let k = Math.max(0, xx - AF); k <= Math.min(cw - 1, xx + AF); k++) { const v = al[yy * cw + k]; if (v < mn) mn = v; }
     tmp[yy * cw + xx] = mn;
@@ -341,7 +341,7 @@ function escreverNoBraco(foto, itens) {
   const sig = Math.max(...itens.map(i => i.sigma));
   const ab = borra(al, bw, bh, sig);
   const t = tela(bw, bh), tg = t.getContext('2d'), td = tg.createImageData(bw, bh);
-  for (let i = 0; i < al.length; i++) { td.data[i * 4] = TINTA[0]; td.data[i * 4 + 1] = TINTA[1]; td.data[i * 4 + 2] = TINTA[2]; td.data[i * 4 + 3] = Math.min(255, ab[i] * 0.82 * 255); }
+  for (let i = 0; i < al.length; i++) { td.data[i * 4] = TINTA[0]; td.data[i * 4 + 1] = TINTA[1]; td.data[i * 4 + 2] = TINTA[2]; td.data[i * 4 + 3] = Math.min(255, ab[i] * 0.95 * 255); }
   tg.putImageData(td, 0, 0);
   const fg = foto.getContext('2d');
   fg.save(); fg.globalCompositeOperation = 'multiply'; fg.drawImage(t, bx, by); fg.restore();
