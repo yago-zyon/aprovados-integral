@@ -213,11 +213,12 @@ function limparBordas(rgba, w, h, choke = 0.18) {
   const wt = borra(transp, w, h, raio * 12), bgS = borra(mul(L, transp), w, h, raio * 12);
   const we = borra(escuro, w, h, raio * 10), fgS = borra(mul(L, escuro), w, h, raio * 10);
   const perto = borra(transp, w, h, raio * 3);
+  const vizEscuro = borra(escuro, w, h, raio * 2);   // parede entre cachos: cercada de fio escuro
   let cabR = null, cabG = null, cabB = null;
   const mexe = new Uint8Array(n); let algum = false;
   for (let i = 0; i < n; i++) {
     const bgL = bgS[i] / Math.max(wt[i], 1e-3), fgL = fgS[i] / Math.max(we[i], 1e-3);
-    if (!(wt[i] > 0.03 && we[i] > 0.05 && fgL < 0.40 && bgL > fgL + 0.25 && perto[i] > 0.01)) continue;
+    if (!(wt[i] > 0.03 && we[i] > 0.05 && fgL < 0.40 && bgL > fgL + 0.25 && (perto[i] > 0.01 || (Math.abs(L[i] - bgL) < 0.15 && vizEscuro[i] > 0.25)))) continue;
     const aEst = Math.min(1, Math.max(0, (bgL - L[i]) / Math.max(bgL - fgL, 1e-3)));
     const mx = Math.max(R[i], G[i], B[i]), mn = Math.min(R[i], G[i], B[i]);
     const sat = (mx - mn) / Math.max(mx, 1);
